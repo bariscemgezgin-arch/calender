@@ -415,6 +415,7 @@ function renderAdmin(soft) {
   document.getElementById('memberList').innerHTML = [...S.members].sort(byName).map(m => `
     <li><span class="grow"><b>${esc(m.name)}</b><br><span class="meta hint">${esc(m.id)}</span></span>
       <select data-role="${esc(m.id)}" aria-label="Rol">${[['admin', 'Yönetici'], ['editor', 'Düzenleyici'], ['viewer', 'İzleyici']].map(([v, l]) => `<option value="${v}" ${m.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="btn ghost small" data-renamemember="${esc(m.id)}">Adı değiştir</button>
       ${m.id !== S.user.email ? `<button class="btn danger small" data-rmmember="${esc(m.id)}">Kaldır</button>` : ''}
     </li>`).join('');
 }
@@ -470,7 +471,7 @@ async function runImport() {
 
 // ---------- olaylar ----------
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-act],[data-open],[data-filter],[data-rmfocus],[data-editnote],[data-rmnote],[data-rmmember],[data-sensory],[data-rmsensory]');
+  const el = e.target.closest('[data-act],[data-open],[data-filter],[data-rmfocus],[data-editnote],[data-rmnote],[data-rmmember],[data-sensory],[data-rmsensory],[data-renamemember]');
   if (!el) return;
   const id = route().id, d = el.dataset;
   if (d.open) location.hash = '#/child/' + encodeURIComponent(d.open);
@@ -501,6 +502,13 @@ document.addEventListener('click', async e => {
   else if (d.rmnote) { if (confirm('Bu not silinsin mi?')) run(() => backend.deleteNote(id, d.rmnote), 'Silindi'); }
   else if (d.sensory) sensoryDialog(id, d.sensory === 'new' ? null : S.sensory.find(x => x.id === d.sensory));
   else if (d.rmsensory) { if (confirm('Bu duyu profili silinsin mi?')) run(() => backend.deleteSensory(id, d.rmsensory), 'Silindi'); }
+  else if (d.renamemember) {
+    const m = S.members.find(x => x.id === d.renamemember);
+    openDialog(`<h2>Adı değiştir</h2><p class="hint">${esc(m.id)}</p>
+      <label for="mn">Görünecek ad</label><input id="mn" type="text" name="name" required maxlength="60" value="${esc(m.name)}">
+      <div class="row end" style="margin-top:16px"><button type="button" class="btn ghost" data-cancel>Vazgeç</button><button class="btn">Kaydet</button></div>`,
+      f => f.name.trim() ? run(() => backend.setMember(m.id, { name: f.name.trim() }), 'Ad güncellendi') : false);
+  }
   else if (d.rmmember) { if (confirm(d.rmmember + ' erişimi kaldırılsın mı?')) run(() => backend.removeMember(d.rmmember), 'Kaldırıldı'); }
 });
 document.addEventListener('change', e => {

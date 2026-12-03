@@ -67,3 +67,11 @@ test('atama dosyası düzeni: Atama sayfası + terapist sayfaları + özet; çoc
   assert.deepEqual(children.map(c => [c.name, c.therapist]), [['Ada TEST', 'Barış hoca'], ['Bora TEST', 'Aleyna hoca']]);
   assert.equal(matchMember('Barış hoca', [{ id: 'b@x', name: 'Barış' }]).id, 'b@x');
 });
+
+test('üye adında unvan (Ergoterapist …) olsa da eşleşir', () => {
+  const ms = [{ id: 'b@x', name: 'Ergoterapist Barış Cem' }, { id: 'a@x', name: 'Ergoterapist Aleyna' }];
+  assert.equal(matchMember('Barış hoca', ms).id, 'b@x');
+  assert.equal(matchMember('Aleyna hoca', ms).id, 'a@x');
+  assert.equal(matchMember('Ergoterapist Aleyna Hn.', ms).id, 'a@x');
+  assert.equal(matchMember('Zeynep hoca', ms), null);
+});

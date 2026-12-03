@@ -105,14 +105,17 @@ export function combineSheets(sheets) {
   return out;
 }
 
-const key = s => String(s || '').toLocaleLowerCase('tr').replace(/\b(hn|hanım|hanim|bey|hoca|ergoterapist)\b\.?/g, '').replace(/[^a-zçğıöşü0-9@.]/g, '');
-// Excel'deki terapist adını tanımlı kişilerle eşleştirir: tam ad/e-posta, yoksa tek eşleşen ilk ad.
+const TITLES = ['hn', 'hanım', 'hanim', 'bey', 'hoca', 'ergoterapist', 'ergoterapisti', 'et', 'uzm', 'uzman', 'dr'];
+const words = s => String(s || '').toLocaleLowerCase('tr').split(/\s+/).map(w => w.replace(/\.$/, '')).filter(w => w && !TITLES.includes(w));
+const key = s => words(s).join('').replace(/[^a-zçğıöşü0-9@.]/g, '');
+// Excel'deki terapist adını tanımlı kişilerle eşleştirir: unvanlar (hoca, ergoterapist…) yok sayılır;
+// tam ad/e-posta eşleşmezse, tek eşleşen ilk ad kullanılır.
 export function matchMember(raw, members) {
   const k = key(raw);
   if (!k) return null;
   const exact = members.find(m => key(m.name) === k || key(m.id) === k);
   if (exact) return exact;
-  const first = s => key(String(s || '').trim().split(/\s+/)[0]);
+  const first = s => (words(s)[0] || '').replace(/[^a-zçğıöşü0-9]/g, '');
   const same = members.filter(m => first(m.name) === first(raw));
   return same.length === 1 && first(raw) ? same[0] : null;
 }
