@@ -29,7 +29,7 @@ const norm = s => s.toLocaleLowerCase('tr').replace(/[^a-zçğıöşü0-9]/g, ''
 const HEADERS = {
   name: ['ad', 'adi', 'adsoyad', 'isim', 'cocuk', 'çocuk', 'çocukadı', 'name', 'ad soyad'],
   birth: ['dogum', 'doğum', 'dogumtarihi', 'doğumtarihi', 'birth', 'birthdate'],
-  therapist: ['terapist', 'ergoterapist', 'sorumlu', 'therapist'],
+  therapist: ['terapist', 'ergoterapist', 'sorumlu', 'therapist', 'atananterapist', 'atanan terapist'],
   focus: ['calisilan', 'çalışılan', 'hedef', 'hedefler', 'calisilanlar', 'çalışılanlar', 'focus'],
   summary: ['ozet', 'özet', 'summary']
 };
@@ -88,12 +88,17 @@ export function combineSheets(sheets) {
   const colIdx = (rows, key) => (rows[0] || []).map(norm).findIndex(h => HEADERS[key].map(norm).includes(h));
   const usable = sheets.filter(sh => colIdx(sh.rows, 'name') >= 0);
   if (!usable.length) return sheets.length ? keepColumns(sheets[0].rows) : [];
-  const bySheet = usable.length > 1;
+  // Sayfa adı terapist sayılması için, ad sütunlu sayfaların hiçbirinde terapist sütunu olmamalı
+  const bySheet = usable.length > 1 && !usable.some(sh => colIdx(sh.rows, 'therapist') >= 0);
   const out = [['Ad Soyad', 'Doğum Tarihi', 'Terapist', 'Çalışılan']];
+  const seen = new Set(); // aynı çocuk birden çok sayfada geçebilir (özet + terapist sayfaları): ilk satır geçerli
   for (const { name, rows } of usable) {
     const n = colIdx(rows, 'name'), b = colIdx(rows, 'birth'), t = colIdx(rows, 'therapist'), f = colIdx(rows, 'focus');
     for (const r of rows.slice(1)) {
-      if (!String(r[n] ?? '').trim()) continue;
+      const nm = String(r[n] ?? '').trim();
+      if (!nm) continue;
+      if (seen.has(nm.toLocaleLowerCase('tr'))) continue;
+      seen.add(nm.toLocaleLowerCase('tr'));
       const own = t >= 0 ? String(r[t] ?? '').trim() : '';
       out.push([r[n], b >= 0 ? r[b] ?? '' : '', own || (bySheet ? name : ''), f >= 0 ? r[f] ?? '' : '']);
     }
@@ -101,7 +106,7 @@ export function combineSheets(sheets) {
   return out;
 }
 
-const key = s => String(s || '').toLocaleLowerCase('tr').replace(/\b(hn|hanım|hanim|bey|ergoterapist|et)\b\.?/g, '').replace(/[^a-zçğıöşü0-9@.]/g, '');
+const key = s => String(s || '').toLocaleLowerCase('tr').replace(/\b(hn|hanım|hanim|bey|hoca|ergoterapist)\b\.?/g, '').replace(/[^a-zçğıöşü0-9@.]/g, '');
 // Excel'deki terapist adını tanımlı kişilerle eşleştirir: tam ad/e-posta, yoksa tek eşleşen ilk ad.
 export function matchMember(raw, members) {
   const k = key(raw);

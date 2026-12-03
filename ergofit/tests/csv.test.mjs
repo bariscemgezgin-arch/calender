@@ -55,3 +55,15 @@ test('terapist adı eşleştirme', () => {
   assert.equal(matchMember('mehmet kaya', ms).id, 'm@x.com');
   assert.equal(matchMember('', ms), null);
 });
+
+test('atama dosyası düzeni: Atama sayfası + terapist sayfaları + özet; çocuklar çift sayılmaz', () => {
+  const rows = combineSheets([
+    { name: 'Atama', rows: [['Sıra', 'Ad Soyad', 'Atanan terapist'], [1, 'Ada TEST', 'Barış hoca'], [2, 'Bora TEST', 'Aleyna hoca']] },
+    { name: 'Özet', rows: [['Sıklık grubuna göre dağılım'], ['']] },
+    { name: 'Barış hoca', rows: [['Ad Soyad', 'Görülme'], ['Ada TEST', 8]] },
+    { name: 'Aleyna hoca', rows: [['Ad Soyad', 'Görülme'], ['Bora TEST', 8]] }
+  ]);
+  const { children } = mapChildren(rows);
+  assert.deepEqual(children.map(c => [c.name, c.therapist]), [['Ada TEST', 'Barış hoca'], ['Bora TEST', 'Aleyna hoca']]);
+  assert.equal(matchMember('Barış hoca', [{ id: 'b@x', name: 'Barış' }]).id, 'b@x');
+});
