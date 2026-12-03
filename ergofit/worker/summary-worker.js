@@ -71,17 +71,29 @@ export default {
     const { system, user: prompt } = body || {};
     if (typeof system !== 'string' || typeof prompt !== 'string' || system.length + prompt.length > MAX_PROMPT) return reply(400, { error: 'Geçersiz istek' }, origin);
 
-    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 800, temperature: 0.4 }
-      })
-    });
-    if (!r.ok) { console.error('Gemini', r.status, (await r.text()).slice(0, 300)); return reply(502, { error: r.status === 429 ? 'Ücretsiz kota doldu, biraz sonra tekrar dene.' : 'Özet şu an hazırlanamadı.' }, origin); }
+    // Google modelleri sık değiştirir: sırayla dener, model bulunamazsa sıradakine geçer.
+    const models = [env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'].filter(Boolean);
+    let r, detail = '';
+    for (const model of models) {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY || '' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 2048, temperature: 0.4 }
+        })
+      });
+      if (r.ok) break;
+      const errText = (await r.text()).slice(0, 300);
+      console.error('Gemini', model, r.status, errText);
+      let msg = errText; try { msg = JSON.parse(errText).error?.message || errText; } catch {}
+      detail = `${model}: ${r.status} ${msg}`.slice(0, 200);
+      if (r.status !== 404 && r.status !== 400) break; // anahtar/kota sorunuysa diğer modeller de aynı sonucu verir
+      if (r.status === 400 && !/model|not found|not supported|no longer/i.test(msg)) break;
+    }
+    if (!env.GEMINI_API_KEY) return reply(502, { error: 'Worker\'da GEMINI_API_KEY tanımlı değil.' }, origin);
+    if (!r.ok) return reply(502, { error: r.status === 429 ? 'Ücretsiz kota doldu, biraz sonra tekrar dene.' : `Özet hazırlanamadı (${detail})` }, origin);
     const j = await r.json();
     const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim();
     if (!text) return reply(502, { error: 'Özet üretilemedi, tekrar dene.' }, origin);

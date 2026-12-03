@@ -30,3 +30,44 @@ test('başka anahtarla imzalanmış token reddedilir', async () => {
 test('bozuk token reddedilir', async () => {
   await assert.rejects(verifyIdToken('abc', 'proj', jwks, NOW));
 });
+
+import worker from '../worker/summary-worker.js';
+
+async function callWorker(geminiHandler, env = {}) {
+  const realFetch = globalThis.fetch, calls = [];
+  const { default: _ } = { default: null };
+  globalThis.fetch = async (url, init) => {
+    url = String(url);
+    if (url.includes('securetoken')) return new Response(JSON.stringify(jwks));
+    if (url.includes('firestore.googleapis.com')) return new Response(JSON.stringify({ fields: { role: { stringValue: 'editor' } } }));
+    if (url.includes('generativelanguage')) { calls.push(url); return geminiHandler(url); }
+    throw new Error('unexpected ' + url);
+  };
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await mint({ iat: now - 10, exp: now + 3000, email: 'ed@x.com' });
+    const res = await worker.fetch(new Request('https://w.example', {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', origin: 'https://bariscemgezgin-arch.github.io' },
+      body: JSON.stringify({ system: 's', user: 'u' })
+    }), { FIREBASE_PROJECT_ID: 'proj', GEMINI_API_KEY: 'k', ...env });
+    return { status: res.status, body: await res.json(), calls };
+  } finally { globalThis.fetch = realFetch; }
+}
+const ok = text => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }));
+
+test('worker: model bulunamazsa sıradaki modele geçer', async () => {
+  const r = await callWorker(url => url.includes('gemini-3.5-flash-lite') ? new Response('{"error":{"message":"models/x is not found"}}', { status: 404 }) : ok('Özet metni'));
+  assert.equal(r.status, 200); assert.equal(r.body.summary, 'Özet metni'); assert.equal(r.calls.length, 2);
+});
+test('worker: yanlış anahtar gerçek sebebi gösterir ve diğer modelleri denemez', async () => {
+  const r = await callWorker(() => new Response('{"error":{"message":"API key not valid"}}', { status: 403 }));
+  assert.equal(r.status, 502); assert.match(r.body.error, /403.*API key not valid/); assert.equal(r.calls.length, 1);
+});
+test('worker: anahtar hiç yoksa açık mesaj verir', async () => {
+  const r = await callWorker(() => new Response('{"error":{"message":"API key missing"}}', { status: 400 }), { GEMINI_API_KEY: '' });
+  assert.match(r.body.error, /GEMINI_API_KEY/);
+});
+test('worker: kota dolunca kota mesajı', async () => {
+  const r = await callWorker(() => new Response('{}', { status: 429 }));
+  assert.match(r.body.error, /kota/);
+});
