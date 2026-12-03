@@ -71,8 +71,10 @@ export const backend = {
   // patch'te 'focus.abc' gibi noktalı yollar ve backend.DELETE kullanılabilir
   updateChild: (id, patch) => updateDoc(doc(db, 'children', id), { ...patch, ...stamp() }),
   async deleteChild(id) {
-    const notes = await getDocs(collection(db, 'children', id, 'notes'));
-    await Promise.all(notes.docs.map(n => deleteDoc(n.ref)));
+    for (const sub of ['notes', 'sensory']) {
+      const docs = await getDocs(collection(db, 'children', id, sub));
+      await Promise.all(docs.docs.map(n => deleteDoc(n.ref)));
+    }
     await deleteDoc(doc(db, 'children', id));
   },
   async importChildren(list) {
@@ -86,6 +88,20 @@ export const backend = {
   },
 
   // input: { name, age, focus, notes }. Ad ve kişisel veriler istem hazırlanırken temizlenir; Worker'a yalnızca temizlenmiş metin gider.
+  watchSensory(childId, cb, err) {
+    const q = query(collection(db, 'children', childId, 'sensory'), orderBy('date', 'desc'));
+    return onSnapshot(q, s => cb(s.docs.map(d => clean(d))), err);
+  },
+  addSensory(childId, data) {
+    const u = me();
+    return addDoc(collection(db, 'children', childId, 'sensory'), { ...data, authorEmail: u.email, authorName: u.name, createdAt: serverTimestamp() });
+  },
+  updateSensory(childId, id, data) {
+    const u = me();
+    return updateDoc(doc(db, 'children', childId, 'sensory', id), { ...data, editedAt: serverTimestamp(), editedByName: u.name });
+  },
+  deleteSensory: (childId, id) => deleteDoc(doc(db, 'children', childId, 'sensory', id)),
+
   async generateSummary(childId, input) {
     if (!summaryEndpoint) throw new Error('Özet servisi kurulmamış (README: "Yapay zeka özeti").');
     const { system, user, noteCount } = buildPrompt(input);

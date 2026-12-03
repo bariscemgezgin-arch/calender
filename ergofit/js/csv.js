@@ -81,3 +81,34 @@ export function keepColumns(rows) {
   const keep = first.map((h, i) => ['name', 'birth', 'therapist', 'focus'].some(k => HEADERS[k].map(norm).includes(h)) ? i : -1).filter(i => i >= 0);
   return keep.length ? rows.map(r => keep.map(i => r[i] ?? '')) : rows;
 }
+
+// Birden çok sayfa (ör. her ergoterapist için bir sayfa) tek tabloya birleştirilir.
+// Sayfada "Terapist" sütunu yoksa ve ad sütunu olan birden çok sayfa varsa, sayfa adı terapist adı sayılır.
+export function combineSheets(sheets) {
+  const colIdx = (rows, key) => (rows[0] || []).map(norm).findIndex(h => HEADERS[key].map(norm).includes(h));
+  const usable = sheets.filter(sh => colIdx(sh.rows, 'name') >= 0);
+  if (!usable.length) return sheets.length ? keepColumns(sheets[0].rows) : [];
+  const bySheet = usable.length > 1;
+  const out = [['Ad Soyad', 'Doğum Tarihi', 'Terapist', 'Çalışılan']];
+  for (const { name, rows } of usable) {
+    const n = colIdx(rows, 'name'), b = colIdx(rows, 'birth'), t = colIdx(rows, 'therapist'), f = colIdx(rows, 'focus');
+    for (const r of rows.slice(1)) {
+      if (!String(r[n] ?? '').trim()) continue;
+      const own = t >= 0 ? String(r[t] ?? '').trim() : '';
+      out.push([r[n], b >= 0 ? r[b] ?? '' : '', own || (bySheet ? name : ''), f >= 0 ? r[f] ?? '' : '']);
+    }
+  }
+  return out;
+}
+
+const key = s => String(s || '').toLocaleLowerCase('tr').replace(/\b(hn|hanım|hanim|bey|ergoterapist|et)\b\.?/g, '').replace(/[^a-zçğıöşü0-9@.]/g, '');
+// Excel'deki terapist adını tanımlı kişilerle eşleştirir: tam ad/e-posta, yoksa tek eşleşen ilk ad.
+export function matchMember(raw, members) {
+  const k = key(raw);
+  if (!k) return null;
+  const exact = members.find(m => key(m.name) === k || key(m.id) === k);
+  if (exact) return exact;
+  const first = s => key(String(s || '').trim().split(/\s+/)[0]);
+  const same = members.filter(m => first(m.name) === first(raw));
+  return same.length === 1 && first(raw) ? same[0] : null;
+}

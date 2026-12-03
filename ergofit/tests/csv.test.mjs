@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTable, mapChildren, parseDate } from '../js/csv.js';
+import { parseTable, mapChildren, parseDate, combineSheets, matchMember } from '../js/csv.js';
 
 test('başlıklı noktalı virgül CSV', () => {
   const { children, hasHeader } = mapChildren(parseTable('Ad Soyad;Doğum Tarihi;Terapist;Çalışılan\nAda Test;05.03.2019;Ayşe;"kalem tutma; makas"\nBora Test;;;'));
@@ -25,4 +25,33 @@ test('tarih biçimleri', () => {
   assert.equal(parseDate('9/1/2020'), '2020-01-09');
   assert.equal(parseDate('31.02.2020'), '');
   assert.equal(parseDate('abc'), '');
+});
+
+test('her terapist için ayrı sayfa: sayfa adı terapist olur', () => {
+  const rows = combineSheets([
+    { name: 'Ayşe', rows: [['Ad Soyad', 'Doğum Tarihi', 'TC'], ['Ada Test', '2019-01-02', '1']] },
+    { name: 'Mehmet', rows: [['Ad Soyad'], ['Bora Test'], ['']] },
+    { name: 'İstatistik', rows: [['Tarih', 'Sayı'], ['x', 1]] }
+  ]);
+  const { children } = mapChildren(rows);
+  assert.deepEqual(children.map(c => [c.name, c.therapist, c.birth]), [['Ada Test', 'Ayşe', '2019-01-02'], ['Bora Test', 'Mehmet', '']]);
+});
+
+test('tek sayfa + istatistik sayfası: sayfa adı terapist sayılmaz', () => {
+  const rows = combineSheets([{ name: 'Öğrenciler', rows: [['Ad Soyad'], ['Ada Test']] }, { name: 'Kayıt', rows: [['Tarih'], ['1']] }]);
+  assert.equal(mapChildren(rows).children[0].therapist, '');
+});
+
+test('terapist sütunu varsa sayfa adı kullanılmaz', () => {
+  const rows = combineSheets([{ name: 'A', rows: [['Ad', 'Terapist'], ['Ada', 'Ayşe']] }, { name: 'B', rows: [['Ad'], ['Bora']] }]);
+  assert.deepEqual(mapChildren(rows).children.map(c => c.therapist), ['Ayşe', 'B']);
+});
+
+test('terapist adı eşleştirme', () => {
+  const ms = [{ id: 'a@x.com', name: 'Ayşe Yılmaz' }, { id: 'm@x.com', name: 'Mehmet Kaya' }, { id: 'm2@x.com', name: 'Mehmet Demir' }];
+  assert.equal(matchMember('Ayşe Yılmaz', ms).id, 'a@x.com');
+  assert.equal(matchMember('AYŞE hn', ms).id, 'a@x.com');
+  assert.equal(matchMember('Mehmet', ms), null); // iki Mehmet: belirsiz
+  assert.equal(matchMember('mehmet kaya', ms).id, 'm@x.com');
+  assert.equal(matchMember('', ms), null);
 });

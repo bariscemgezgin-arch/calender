@@ -131,3 +131,22 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
 .summary { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--blue-soft); border-radius: 12px; padding: 12px; }
 .summary.empty-sum { color: var(--muted); background: var(--bg); border: 1px dashed var(--line); }
+
+[hidden] { display: none !important; }
+a.chip { text-decoration: none; color: inherit; display: inline-flex; align-items: center; }
+a.chip[aria-pressed=true] { color: #fff; }
+@media (prefers-color-scheme: dark) { a.chip[aria-pressed=true] { color: #10230f; } }
+dialog { max-height: 90vh; overflow: auto; }
+.sub { font-size: .92rem; margin: 14px 0 6px; color: var(--muted); }
+summary.sub { cursor: pointer; font-weight: 700; }
+.srow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.srow input { width: 76px; flex: none; }
+.srow select { width: 150px; flex: none; }
+.scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.scores li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.raw { min-width: 2.2em; text-align: right; }
+.lv { font-size: .78rem; font-weight: 700; border-radius: 99px; padding: 2px 10px; white-space: nowrap; }
+.lv1 { background: #dce6fb; color: #1f3d85; } .lv2 { background: #e8eefb; color: #2f4f9c; }
+.lv3 { background: var(--green-soft); color: var(--green); }
+.lv4 { background: #ffe6b8; color: #7a4a00; } .lv5 { background: #ffd0c4; color: #8f2410; }
+@media (max-width: 420px) { .srow { flex-wrap: wrap; } .srow .grow { flex-basis: 100%; } .srow select { flex: 1; } }

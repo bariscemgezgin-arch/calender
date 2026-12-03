@@ -19,11 +19,12 @@ const state = {
     mk(2, { name: 'Bora Demo', birth: '2020-11-20' }, 'mehmet@ergofit.test', [['Denge tahtasında yürüme', false], ['Duyusal diyet: fırça uygulaması', false]], ''),
     mk(3, { name: 'Cem Demo', birth: '2017-07-14' }, 'ayse@ergofit.test', [['Yazı yazarken oturuş', false]], '')
   ],
+  sensory: {},
   notes: {
     c1: [{ id: 'n1', text: 'Makasla 5 dakika çalıştı, destek istemeden 3 çizgi kesti.', authorEmail: 'ayse@ergofit.test', authorName: 'Ayşe (demo)', createdAt: now - 2 * 864e5 }]
   }
 };
-const subs = { members: new Set(), children: new Set(), notes: new Set() };
+const subs = { members: new Set(), children: new Set(), notes: new Set(), sensory: new Set() };
 const fire = k => subs[k].forEach(f => f());
 let uid = 100;
 
@@ -77,6 +78,18 @@ export const backend = {
     c.summaryAt = Date.now(); c.summaryNoteCount = notes.length;
     fire('children');
   },
+  watchSensory(childId, cb) {
+    return watch(subs.sensory, cb, () => structuredClone((state.sensory[childId] || []).slice().sort((a, b) => b.date.localeCompare(a.date))));
+  },
+  async addSensory(childId, data) {
+    (state.sensory[childId] = state.sensory[childId] || []).push({ id: 's' + ++uid, ...data, authorEmail: ME.email, authorName: ME.name, createdAt: Date.now() });
+    fire('sensory');
+  },
+  async updateSensory(childId, id, data) {
+    Object.assign(state.sensory[childId].find(x => x.id === id), data, { editedAt: Date.now(), editedByName: ME.name });
+    fire('sensory');
+  },
+  async deleteSensory(childId, id) { state.sensory[childId] = state.sensory[childId].filter(x => x.id !== id); fire('sensory'); },
   watchNotes(childId, cb) {
     return watch(subs.notes, cb, () => structuredClone((state.notes[childId] || []).slice().sort((a, b) => b.createdAt - a.createdAt)));
   },

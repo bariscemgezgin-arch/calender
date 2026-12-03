@@ -5,8 +5,9 @@ Ergoterapistlerin çocuk bilgilerini, "şu an çalışılanları", seans notlar�
 - **Giriş**: Google hesabı. Yalnızca yöneticinin *Yönetim* ekranında tanımladığı e-postalar girebilir.
 - **Roller**: Yönetici (her şey, kişi/çocuk silme), Düzenleyici (not, çalışma, çocuk ekleme/düzenleme), İzleyici (salt okunur).
 - **Çocuk sayfası**: Şu an çalışılanlar (tikle "ulaşıldı"), tarih/yazar damgalı seans notları ve **aileye kısa özet**. Özeti kimse elle yazmaz; "Özeti yenile" düğmesine basınca yapay zeka (Claude) notlardan üretir. Yeni not eklendikten sonra özet eskiyse uyarı çıkar.
+- **Duyu profili sekmesi**: Ailenin doldurduğu Dunn duyu profili formunun puanları (4 duyusal örüntü ve isteğe bağlı bölüm puanları: ham puan + sınıflama), form tarihi/sürümü ve not kaydedilir; birden çok profil tutulur. Ölçeğin soruları ve norm tabloları lisanslı olduğu için uygulamada yoktur.
 - **Liste**: arama, "Benim çocuklarım", başkası son 48 saatte güncellediyse rozet.
-- **İçe aktarma**: Yönetim → .xlsx/CSV seç veya yapıştır. Yalnızca ad ve doğum tarihi (varsa terapist, çalışılan) okunur; TC, telefon, veli bilgisi okunmaz.
+- **İçe aktarma**: Yönetim → .xlsx/CSV seç veya yapıştır. Her ergoterapist için ayrı sayfa (sayfa adı = terapist adı) veya *Terapist* sütunu desteklenir; terapist adı Yönetim'deki kişilerle eşleşmezse ad çocukta saklanır ve kişi sonradan aynı adla eklenince otomatik bağlanır. Yalnızca ad ve doğum tarihi (varsa terapist, çalışılan) okunur; TC, telefon, veli bilgisi okunmaz.
 - **Çevrimdışı**: son görülen veri cihazda önbelleklenir; bağlantı gelince eşitlenir.
 
 ## Denemek (kurulumsuz)

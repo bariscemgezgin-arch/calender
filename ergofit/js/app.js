@@ -1,5 +1,6 @@
 import { firebaseConfig, bootstrapAdmin } from './firebase-config.js';
-import { parseTable, mapChildren, keepColumns } from './csv.js';
+import { parseTable, mapChildren, combineSheets, matchMember } from './csv.js';
+import { VERSIONS, FILLED_BY, QUADRANTS, SECTIONS, LEVELS, levelLabel, parseScores } from './sensory.js';
 
 const configured = !!(firebaseConfig.apiKey && firebaseConfig.projectId);
 const demo = !configured || new URLSearchParams(location.search).has('demo');
@@ -13,7 +14,7 @@ const S = {
   user: null, member: null,
   members: [], children: [], notes: [],
   q: '', filter: 'all',
-  unsub: [], notesUnsub: null, notesFor: null
+  unsub: [], notesUnsub: null, notesFor: null, sensory: [], sensoryUnsub: null, sensoryFor: null
 };
 
 // ---------- yardımcılar ----------
@@ -25,6 +26,9 @@ const canEdit = () => S.member && S.member.role !== 'viewer';
 const fmt = ms => ms ? new Date(ms).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'şimdi';
 const initial = n => (n.trim()[0] || '?').toLocaleUpperCase('tr');
 const color = n => COLORS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+// Çocuğun terapisti: seçilmiş e-posta, yoksa Excel'den gelen ad tanımlı bir kişiyle eşleşiyorsa o
+const therapistOf = c => c.therapistEmail || matchMember(c.therapistName, S.members)?.id || '';
+const therapistLabel = c => { const e = therapistOf(c); return e ? memberName(e) : (c.therapistName ? c.therapistName + ' (henüz tanımlı değil)' : 'Terapist atanmadı'); };
 const memberName = email => S.members.find(m => m.id === email)?.name || email || '—';
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -69,7 +73,7 @@ function openDialog(html, onSubmit) {
 }
 
 // ---------- oturum ----------
-function stop() { S.unsub.forEach(f => f()); S.unsub = []; S.notesUnsub?.(); S.notesUnsub = null; S.notesFor = null; }
+function stop() { S.unsub.forEach(f => f()); S.unsub = []; S.notesUnsub?.(); S.notesUnsub = null; S.notesFor = null; S.sensoryUnsub?.(); S.sensoryUnsub = null; S.sensoryFor = null; }
 
 backend.onUser(async u => {
   stop();
@@ -92,7 +96,7 @@ backend.onUser(async u => {
 // ---------- yönlendirme ----------
 const route = () => {
   const h = location.hash.replace(/^#\/?/, '');
-  if (h.startsWith('child/')) return { page: 'child', id: decodeURIComponent(h.slice(6)) };
+  if (h.startsWith('child/')) { const [id, tab] = h.slice(6).split('/'); return { page: 'child', id: decodeURIComponent(id), tab: tab === 'sensory' ? 'sensory' : 'general' }; }
   if (h === 'admin') return { page: 'admin' };
   return { page: 'list' };
 };
@@ -169,7 +173,7 @@ function updateList() {
   const q = tr(S.q.trim());
   const list = S.children.filter(c => {
     if (S.filter === 'inactive' ? (c.status || 'active') === 'active' : (c.status || 'active') !== 'active') return false;
-    if (S.filter === 'mine' && c.therapistEmail !== S.user.email) return false;
+    if (S.filter === 'mine' && therapistOf(c) !== S.user.email) return false;
     return !q || tr(c.name).includes(q);
   }).sort(byName);
   if (!list.length) {
@@ -185,7 +189,7 @@ function updateList() {
       <span class="grow">
         <strong>${esc(c.name)}</strong>
         ${changed ? `<span class="badge blue">${esc(c.updatedByName || 'Biri')} güncelledi</span>` : ''}
-        <div class="meta">${[age(c.birth), c.therapistEmail ? memberName(c.therapistEmail) : 'Terapist atanmadı'].filter(Boolean).map(esc).join(' · ')}</div>
+        <div class="meta">${[age(c.birth), therapistLabel(c)].filter(Boolean).map(esc).join(' · ')}</div>
         ${now.length ? `<div class="now">Şu an: ${esc(now.join(' · '))}</div>` : ''}
       </span></button></li>`;
   }).join('');
@@ -199,11 +203,21 @@ function renderChild(id) {
     S.notesUnsub?.(); S.notes = []; S.notesFor = id;
     S.notesUnsub = backend.watchNotes(id, list => { S.notes = list; updateNotes(id); }, e => toast('Notlar okunamadı: ' + e.message));
   }
+  if (S.sensoryFor !== id) {
+    S.sensoryUnsub?.(); S.sensory = []; S.sensoryFor = id;
+    S.sensoryUnsub = backend.watchSensory(id, list => { S.sensory = list; updateSensory(id); }, e => toast('Duyu profili okunamadı: ' + e.message));
+  }
+  const tab = route().tab;
   const ed = canEdit();
   $app.innerHTML = shell(`
     <div class="hero"><span class="avatar" id="hAv"></span><div class="grow"><h1 id="hName"></h1><div class="meta hint" id="hMeta"></div></div>
       ${ed ? '<button class="btn ghost small" data-act="editchild">Düzenle</button>' : ''}</div>
 
+    <nav class="chips" aria-label="Bölümler">
+      <a class="chip" href="#/child/${encodeURIComponent(id)}" aria-pressed="${tab === 'general'}">Genel</a>
+      <a class="chip" href="#/child/${encodeURIComponent(id)}/sensory" aria-pressed="${tab === 'sensory'}">Duyu profili</a>
+    </nav>
+    <div id="tabGeneral" ${tab === 'general' ? '' : 'hidden'}>
     <section class="card"><h2><span class="dot" style="background:var(--orange)"></span>Şu an çalışılanlar</h2>
       <p class="hint">Aileye "şu an bunu çalışıyoruz" derken buraya bak.</p>
       <ul class="focus" id="focus"></ul>
@@ -223,7 +237,9 @@ function renderChild(id) {
       ${ed ? `<form id="noteForm"><textarea name="t" placeholder="Bugünkü seansta neler oldu?" maxlength="4000" required aria-label="Yeni not"></textarea>
         <div class="row end" style="margin-top:8px"><button class="btn">Not ekle</button></div></form>` : ''}
       <ul class="notes" id="notes"></ul>
-    </section>`, { title: c.name, back: true });
+    </section>
+    </div>
+    <div id="tabSensory" ${tab === 'sensory' ? '' : 'hidden'}></div>`, { title: c.name, back: true });
 
   document.getElementById('focusForm')?.addEventListener('submit', e => {
     e.preventDefault();
@@ -238,6 +254,7 @@ function renderChild(id) {
   });
   updateChild(id);
   updateNotes(id);
+  updateSensory(id);
 }
 function updateChild(id) {
   const c = S.children.find(x => x.id === id);
@@ -248,7 +265,7 @@ function updateChild(id) {
   document.getElementById('hName').textContent = c.name;
   const st = { paused: 'Ara verdi', ended: 'Ayrıldı' }[c.status];
   document.getElementById('hMeta').innerHTML = [
-    esc(age(c.birth)), esc(c.therapistEmail ? 'Terapist: ' + memberName(c.therapistEmail) : 'Terapist atanmadı'), st && `<span class="badge">${st}</span>`
+    esc(age(c.birth)), esc('Terapist: ' + therapistLabel(c).replace(/^Terapist atanmadı$/, 'atanmadı')), st && `<span class="badge">${st}</span>`
   ].filter(Boolean).join(' · ');
   const ed = canEdit();
   document.getElementById('focus').innerHTML = focusItems(c).map(f => `
@@ -268,6 +285,57 @@ function renderSummary(c) {
   const stale = c.summary && c.summaryAt && latest > c.summaryAt;
   info.innerHTML = c.summaryAt ? `Hazırlanma: ${esc(fmt(c.summaryAt))}${stale ? ' · <b style="color:var(--red)">Yeni notlar var, özeti yenile</b>' : ''}` : '';
 }
+function levelChip(v) { return v ? `<span class="lv lv${v}">${esc(levelLabel(v))}</span>` : ''; }
+function scoreRows(defs, scores) {
+  return defs.filter(d => scores?.[d.key]).map(d => {
+    const x = scores[d.key];
+    return `<li><span class="grow">${esc(d.label)}</span>${x.raw !== null && x.raw !== undefined ? `<b class="raw">${x.raw}</b>` : ''}${levelChip(x.level)}</li>`;
+  }).join('');
+}
+function updateSensory(id) {
+  const box = document.getElementById('tabSensory');
+  if (!box || S.sensoryFor !== id) return;
+  const ed = canEdit();
+  box.innerHTML = `
+    <section class="card"><h2><span class="dot" style="background:var(--blue)"></span>Dunn duyu profili</h2>
+      <p class="hint">Ailenin doldurduğu formdan hesaplanan puanlar buraya kaydedilir. Ölçeğin soruları ve norm tabloları uygulamada yoktur; ham puan ve sınıflama resmi formdan girilir.</p>
+      ${ed ? '<button class="btn" data-sensory="new">+ Profil ekle</button>' : ''}
+    </section>
+    ${S.sensory.map(p => `
+    <section class="card">
+      <h2>${esc(new Date(p.date + 'T00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }))}</h2>
+      <div class="hint">${[p.version, p.filledBy && 'Dolduran: ' + p.filledBy].filter(Boolean).map(esc).join(' · ')}</div>
+      ${p.quadrants && Object.keys(p.quadrants).length ? `<h3 class="sub">Duyusal örüntüler</h3><ul class="scores">${scoreRows(QUADRANTS, p.quadrants)}</ul>` : ''}
+      ${p.sections && Object.keys(p.sections).length ? `<h3 class="sub">Duyu ve davranış bölümleri</h3><ul class="scores">${scoreRows(SECTIONS, p.sections)}</ul>` : ''}
+      ${p.note ? `<div class="note"><div class="body">${esc(p.note)}</div></div>` : ''}
+      <div class="who hint" style="margin-top:8px">Kaydeden: ${esc(p.authorName)}${p.editedAt ? ` · düzenledi: ${esc(p.editedByName || '')}` : ''}</div>
+      ${ed ? `<div class="row"><button class="iconbtn" data-sensory="${esc(p.id)}">Düzenle</button>${p.authorEmail === S.user.email || isAdmin() ? `<button class="iconbtn" style="color:var(--red)" data-rmsensory="${esc(p.id)}">Sil</button>` : ''}</div>` : ''}
+    </section>`).join('') || '<p class="empty">Henüz duyu profili eklenmemiş.</p>'}`;
+}
+function sensoryDialog(childId, p) {
+  const today = new Date().toISOString().slice(0, 10);
+  const opt = (v, l, sel) => `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc(l)}</option>`;
+  const rows = (defs, prefix, data) => defs.map(d => `
+    <div class="srow"><span class="grow">${esc(d.label)}${d.hint ? `<br><small class="hint">${esc(d.hint)}</small>` : ''}</span>
+      <input type="number" inputmode="numeric" min="0" max="300" step="1" name="${prefix}_${d.key}_raw" placeholder="Puan" value="${esc(data?.[d.key]?.raw ?? '')}" aria-label="${esc(d.label)} ham puan">
+      <select name="${prefix}_${d.key}_level" aria-label="${esc(d.label)} sınıflama">${opt('', '—', !data?.[d.key]?.level)}${LEVELS.map(l => opt(l.v, l.label, data?.[d.key]?.level === l.v)).join('')}</select></div>`).join('');
+  openDialog(`
+    <h2>${p ? 'Profili düzenle' : 'Duyu profili ekle'}</h2>
+    <label for="sd">Form tarihi</label><input id="sd" type="date" name="date" required value="${esc(p?.date || today)}">
+    <label for="sv">Form sürümü</label><select id="sv" name="version">${VERSIONS.map(v => opt(v, v, (p?.version || 'Çocuk (3-14 yaş)') === v)).join('')}</select>
+    <label for="sf">Formu dolduran</label><select id="sf" name="filledBy">${opt('', 'Belirtilmedi', !p?.filledBy)}${FILLED_BY.map(v => opt(v, v, p?.filledBy === v)).join('')}</select>
+    <h3 class="sub">Duyusal örüntüler (ham puan ve sınıflama)</h3>${rows(QUADRANTS, 'q', p?.quadrants)}
+    <details ${p?.sections && Object.keys(p.sections).length ? 'open' : ''}><summary class="sub">Duyu ve davranış bölümleri (isteğe bağlı)</summary>${rows(SECTIONS, 's', p?.sections)}</details>
+    <label for="sn">Not (isteğe bağlı)</label><textarea id="sn" name="note" maxlength="2000">${esc(p?.note)}</textarea>
+    <div class="row end" style="margin-top:16px"><button type="button" class="btn ghost" data-cancel>Vazgeç</button><button class="btn">Kaydet</button></div>`, async f => {
+    let data;
+    try {
+      data = { date: f.date, version: f.version, filledBy: f.filledBy, note: (f.note || '').trim(), quadrants: parseScores(f, QUADRANTS, 'q'), sections: parseScores(f, SECTIONS, 's') };
+    } catch (e) { toast(e.message); return false; }
+    if (!Object.keys(data.quadrants).length && !Object.keys(data.sections).length && !data.note) { toast('En az bir puan veya not gir.'); return false; }
+    return run(() => p ? backend.updateSensory(childId, p.id, data) : backend.addSensory(childId, data), 'Profil kaydedildi');
+  });
+}
 function updateNotes(id) {
   const ul = document.getElementById('notes');
   if (!ul || S.notesFor !== id) return;
@@ -284,19 +352,24 @@ function updateNotes(id) {
 function childDialog(c) {
   const therapists = S.members.filter(m => m.role !== 'viewer').sort(byName);
   const opt = (v, l, sel) => `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc(l)}</option>`;
+  const pending = !!(c && c.therapistName && !therapistOf(c));
   const dlg = openDialog(`
     <h2>${c ? 'Çocuğu düzenle' : 'Çocuk ekle'}</h2>
     <label for="cn">Ad soyad</label><input id="cn" type="text" name="name" required maxlength="100" value="${esc(c?.name)}">
     <label for="cb">Doğum tarihi (isteğe bağlı)</label><input id="cb" type="date" name="birth" value="${esc(c?.birth)}">
     <label for="ct">Ergoterapist</label>
-    <select id="ct" name="therapistEmail">${opt('', 'Atanmadı', !c?.therapistEmail)}${therapists.map(m => opt(m.id, m.name, m.id === c?.therapistEmail)).join('')}</select>
+    <select id="ct" name="therapistEmail">${pending ? opt('__keep', `Henüz tanımlı değil: ${c.therapistName}`, true) : ''}${opt('', 'Atanmadı', !pending && !therapistOf(c || {}))}${therapists.map(m => opt(m.id, m.name, m.id === therapistOf(c || {}))).join('')}</select>
     <label for="cs">Durum</label>
     <select id="cs" name="status">${[['active', 'Seanslara devam ediyor'], ['paused', 'Ara verdi'], ['ended', 'Ayrıldı']].map(([v, l]) => opt(v, l, (c?.status || 'active') === v)).join('')}</select>
     <div class="row end" style="margin-top:16px">
       ${c && isAdmin() ? '<button type="button" class="btn danger small" data-del style="margin-right:auto">Sil</button>' : ''}
       <button type="button" class="btn ghost" data-cancel>Vazgeç</button><button class="btn">Kaydet</button>
     </div>`, async f => {
-    const data = { name: f.name.trim(), birth: f.birth || '', therapistEmail: f.therapistEmail || '', status: f.status };
+    const data = { name: f.name.trim(), birth: f.birth || '', status: f.status };
+    if (f.therapistEmail !== '__keep') {
+      data.therapistEmail = f.therapistEmail || '';
+      data.therapistName = f.therapistEmail ? memberName(f.therapistEmail) : '';
+    }
     return c ? run(() => backend.updateChild(c.id, data), 'Kaydedildi') : run(() => backend.createChild(data), 'Çocuk eklendi');
   });
   dlg.querySelector('[data-del]')?.addEventListener('click', async () => {
@@ -321,7 +394,7 @@ function renderAdmin(soft) {
           <button class="btn">Ekle</button>
         </form></section>
       <section class="card"><h2>Çocuk listesini içe aktar</h2>
-        <p class="hint">Excel dosyası (.xlsx) veya CSV seç, ya da Excel'den kopyalayıp yapıştır. İlk satır başlık olabilir: <i>Ad Soyad, Doğum Tarihi, Terapist, Çalışılan</i>. Yalnızca ad zorunlu; TC, telefon, veli gibi diğer sütunlar okunmaz. Terapist sütunu, yukarıdaki kişilerin adı veya e-postasıyla eşleşir.</p>
+        <p class="hint">Excel dosyası (.xlsx) veya CSV seç, ya da Excel'den kopyalayıp yapıştır. Her ergoterapist için ayrı sayfa (sayfa adı = terapist adı) ya da bir <i>Terapist</i> sütunu olabilir. İlk satır başlık olabilir: <i>Ad Soyad, Doğum Tarihi, Terapist, Çalışılan</i>. Yalnızca ad zorunlu; TC, telefon, veli gibi diğer sütunlar okunmaz. Terapist sütunu, yukarıdaki kişilerin adı veya e-postasıyla eşleşir.</p>
         <input type="file" id="csvFile" accept=".xlsx,.csv,.txt,.tsv" aria-label="Excel veya CSV dosyası">
         <textarea id="csvText" placeholder="Listeyi buraya yapıştır…" style="margin-top:8px"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn ghost" id="csvPreview">Önizle</button><button class="btn" id="csvGo" disabled>İçe aktar</button></div>
@@ -355,45 +428,49 @@ async function xlsxToText(file) {
     });
   }
   const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
-  const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
-  const rows = raw.map(r => r.map(v => v instanceof Date ? new Date(v.getTime() + 12 * 3600e3).toISOString().slice(0, 10) : String(v).replace(/[\t\r\n]+/g, ' ').trim()));
-  return keepColumns(rows).map(r => r.join('\t')).join('\n');
+  const cell = v => v instanceof Date ? new Date(v.getTime() + 12 * 3600e3).toISOString().slice(0, 10) : String(v).replace(/[\t\r\n]+/g, ' ').trim();
+  const sheets = wb.SheetNames.map(name => ({
+    name,
+    rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' }).map(r => r.map(cell))
+  }));
+  return combineSheets(sheets).map(r => r.join('\t')).join('\n');
 }
 function previewImport() {
   const { children, skipped, hasHeader } = mapChildren(parseTable(document.getElementById('csvText').value));
-  const emailOf = raw => {
-    if (!raw) return '';
-    const t = tr(raw);
-    return S.members.find(m => tr(m.id) === t || tr(m.name) === t)?.id || '';
-  };
   importDraft = children.map(c => ({
-    name: c.name, birth: c.birth, therapistEmail: emailOf(c.therapist), status: 'active',
-    focus: Object.fromEntries(c.focus.map((text, i) => [rid() + i, { text, achieved: false, order: Date.now() + i }])),
-    _therapistRaw: c.therapist
+    name: c.name, birth: c.birth, status: 'active',
+    therapistName: c.therapist, therapistEmail: matchMember(c.therapist, S.members)?.id || '',
+    focus: Object.fromEntries(c.focus.map((text, i) => [rid() + i, { text, achieved: false, order: Date.now() + i }]))
   }));
-  const dup = new Set(S.children.map(c => tr(c.name)));
-  const unmatched = [...new Set(importDraft.filter(c => c._therapistRaw && !c.therapistEmail).map(c => c._therapistRaw))];
+  const byName_ = new Map(S.children.map(c => [tr(c.name), c]));
+  const groups = {};
+  importDraft.forEach(c => { (groups[c.therapistName || '—'] = groups[c.therapistName || '—'] || []).push(c); });
+  const unmatched = Object.keys(groups).filter(k => k !== '—' && !groups[k][0].therapistEmail);
   document.getElementById('csvOut').innerHTML = `
     <p class="hint">${hasHeader ? 'Başlık satırı bulundu. ' : 'Başlık yok, ilk sütun ad kabul edildi. '}<b>${importDraft.length}</b> çocuk okundu${skipped.length ? `, ${skipped.length} satır adsız olduğu için atlandı` : ''}.</p>
-    ${unmatched.length ? `<p class="error">Eşleşmeyen terapist adları (atanmadan eklenir): ${unmatched.map(esc).join(', ')}</p>` : ''}
-    <div class="preview">${importDraft.map(c => `${esc(c.name)}${dup.has(tr(c.name)) ? ' <span class="badge">zaten var</span>' : ''}${c.therapistEmail ? ' · ' + esc(memberName(c.therapistEmail)) : ''}`).join('<br>')}</div>`;
+    <p class="hint">Terapiste göre: ${Object.entries(groups).map(([k, v]) => `<b>${esc(k === '—' ? 'atanmamış' : k)}</b> ${v.length}`).join(' · ')}</p>
+    ${unmatched.length ? `<p class="error">Yönetim'de tanımlı kişilerle eşleşmeyenler: ${unmatched.map(esc).join(', ')}. Çocuklar bu adla kaydedilir; kişiyi aynı adla ekleyince otomatik bağlanır.</p>` : ''}
+    <div class="preview">${importDraft.map(c => { const ex = byName_.get(tr(c.name)); return `${esc(c.name)}${ex ? ` <span class="badge">zaten var${c.therapistName && !therapistOf(ex) ? ', terapisti işlenecek' : ''}</span>` : ''}${c.therapistName ? ' · ' + esc(c.therapistName) : ''}`; }).join('<br>')}</div>`;
   document.getElementById('csvGo').disabled = !importDraft.length;
 }
 async function runImport() {
   if (!importDraft?.length) return;
-  const dup = new Set(S.children.map(c => tr(c.name)));
-  const list = importDraft.filter(c => !dup.has(tr(c.name))).map(({ _therapistRaw, ...c }) => c);
-  const skipped = importDraft.length - list.length;
-  if (!list.length) return toast('Hepsi zaten listede.');
-  if (!confirm(`${list.length} çocuk eklenecek${skipped ? ` (${skipped} tanesi zaten var, atlanacak)` : ''}. Devam edilsin mi?`)) return;
-  if (await run(() => backend.importChildren(list), `${list.length} çocuk eklendi`)) {
-    importDraft = null; document.getElementById('csvText').value = ''; document.getElementById('csvOut').innerHTML = ''; document.getElementById('csvGo').disabled = true;
-  }
+  const existing = new Map(S.children.map(c => [tr(c.name), c]));
+  const fresh = importDraft.filter(c => !existing.has(tr(c.name)));
+  // Zaten listede olup terapisti boş olan çocuklara Excel'deki terapist işlenir; dolu olanlara dokunulmaz
+  const assign = importDraft.filter(c => c.therapistName && existing.has(tr(c.name)) && !therapistOf(existing.get(tr(c.name))) && !existing.get(tr(c.name)).therapistName);
+  if (!fresh.length && !assign.length) return toast('Yeni bir şey yok: hepsi listede ve terapistleri dolu.');
+  if (!confirm(`${fresh.length} yeni çocuk eklenecek${assign.length ? `, ${assign.length} mevcut çocuğa terapist atanacak` : ''}. Devam edilsin mi?`)) return;
+  const ok = await run(async () => {
+    if (fresh.length) await backend.importChildren(fresh);
+    for (const c of assign) await backend.updateChild(existing.get(tr(c.name)).id, { therapistName: c.therapistName, therapistEmail: c.therapistEmail });
+  }, 'İçe aktarıldı');
+  if (ok) { importDraft = null; document.getElementById('csvText').value = ''; document.getElementById('csvOut').innerHTML = ''; document.getElementById('csvGo').disabled = true; }
 }
 
 // ---------- olaylar ----------
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-act],[data-open],[data-filter],[data-rmfocus],[data-editnote],[data-rmnote],[data-rmmember]');
+  const el = e.target.closest('[data-act],[data-open],[data-filter],[data-rmfocus],[data-editnote],[data-rmnote],[data-rmmember],[data-sensory],[data-rmsensory]');
   if (!el) return;
   const id = route().id, d = el.dataset;
   if (d.open) location.hash = '#/child/' + encodeURIComponent(d.open);
@@ -422,6 +499,8 @@ document.addEventListener('click', async e => {
       f => f.t.trim() ? run(() => backend.updateNote(id, n.id, f.t.trim()), 'Not güncellendi') : false);
   }
   else if (d.rmnote) { if (confirm('Bu not silinsin mi?')) run(() => backend.deleteNote(id, d.rmnote), 'Silindi'); }
+  else if (d.sensory) sensoryDialog(id, d.sensory === 'new' ? null : S.sensory.find(x => x.id === d.sensory));
+  else if (d.rmsensory) { if (confirm('Bu duyu profili silinsin mi?')) run(() => backend.deleteSensory(id, d.rmsensory), 'Silindi'); }
   else if (d.rmmember) { if (confirm(d.rmmember + ' erişimi kaldırılsın mı?')) run(() => backend.removeMember(d.rmmember), 'Kaldırıldı'); }
 });
 document.addEventListener('change', e => {
