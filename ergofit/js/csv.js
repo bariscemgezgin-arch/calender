@@ -88,8 +88,7 @@ export function combineSheets(sheets) {
   const colIdx = (rows, key) => (rows[0] || []).map(norm).findIndex(h => HEADERS[key].map(norm).includes(h));
   const usable = sheets.filter(sh => colIdx(sh.rows, 'name') >= 0);
   if (!usable.length) return sheets.length ? keepColumns(sheets[0].rows) : [];
-  // Sayfa adı terapist sayılması için, ad sütunlu sayfaların hiçbirinde terapist sütunu olmamalı
-  const bySheet = usable.length > 1 && !usable.some(sh => colIdx(sh.rows, 'therapist') >= 0);
+    const bySheet = usable.length > 1;
   const out = [['Ad Soyad', 'Doğum Tarihi', 'Terapist', 'Çalışılan']];
   const seen = new Set(); // aynı çocuk birden çok sayfada geçebilir (özet + terapist sayfaları): ilk satır geçerli
   for (const { name, rows } of usable) {
