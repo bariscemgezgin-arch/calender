@@ -66,9 +66,13 @@ export const backend = {
   },
   async deleteChild(id) { state.children = state.children.filter(c => c.id !== id); fire('children'); },
   async mergeChildren(keepId, dropId, patch) {
-    if ((state.notes[dropId] || []).length || (state.sensory[dropId] || []).length) throw new Error('Silinecek kaydın notları var; elle kontrol et.');
+    for (const k of ['notes', 'sensory']) {
+      state[k][keepId] = [...(state[k][keepId] || []), ...(state[k][dropId] || [])];
+      delete state[k][dropId];
+    }
     await this.updateChild(keepId, patch);
     await this.deleteChild(dropId);
+    fire('notes'); fire('sensory');
   },
   async importChildren(list) {
     list.forEach(c => state.children.push({ id: 'c' + ++uid, createdAt: Date.now(), ...c, ...stamp() }));

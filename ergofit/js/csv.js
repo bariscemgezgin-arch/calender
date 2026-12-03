@@ -31,8 +31,17 @@ const HEADERS = {
   birth: ['dogum', 'doğum', 'dogumtarihi', 'doğumtarihi', 'birth', 'birthdate'],
   therapist: ['terapist', 'ergoterapist', 'sorumlu', 'therapist', 'atananterapist', 'atanan terapist'],
   focus: ['calisilan', 'çalışılan', 'hedef', 'hedefler', 'calisilanlar', 'çalışılanlar', 'focus'],
-  summary: ['ozet', 'özet', 'summary']
+  summary: ['ozet', 'özet', 'summary'],
+  status: ['durum', 'status']
 };
+
+// "Donuk" (dondurulmuş) -> 'paused'; ayrıldı/pasif -> 'ended'; aktif veya boş -> ''. Parantez içinde "(Donuk)" yazan her hücre de donuk sayılır.
+export function parseStatus(v) {
+  const t = String(v || '').toLocaleLowerCase('tr');
+  if (/donuk|dondur/.test(t)) return 'paused';
+  if (/ayrıl|ayril|pasif|iptal/.test(t)) return 'ended';
+  return '';
+}
 
 export function parseDate(s) {
   s = String(s || '').trim();
@@ -68,7 +77,8 @@ export function mapChildren(rows) {
       birth: col.birth !== undefined ? parseDate(r[col.birth]) : '',
       therapist: col.therapist !== undefined ? (r[col.therapist] || '').trim() : '',
       focus: col.focus !== undefined ? (r[col.focus] || '').split(/[|;\n]/).map(s => s.trim()).filter(Boolean) : [],
-      summary: col.summary !== undefined ? (r[col.summary] || '').trim() : ''
+      summary: col.summary !== undefined ? (r[col.summary] || '').trim() : '',
+      status: (col.status !== undefined ? parseStatus(r[col.status]) : '') || (r.some(x => /\(\s*donuk\s*\)/i.test(x)) ? 'paused' : '')
     });
   });
   return { children, skipped, hasHeader };
@@ -89,17 +99,18 @@ export function combineSheets(sheets) {
   const usable = sheets.filter(sh => colIdx(sh.rows, 'name') >= 0);
   if (!usable.length) return sheets.length ? keepColumns(sheets[0].rows) : [];
     const bySheet = usable.length > 1;
-  const out = [['Ad Soyad', 'Doğum Tarihi', 'Terapist', 'Çalışılan']];
+  const out = [['Ad Soyad', 'Doğum Tarihi', 'Terapist', 'Çalışılan', 'Durum']];
   const seen = new Set(); // aynı çocuk birden çok sayfada geçebilir (özet + terapist sayfaları): ilk satır geçerli
   for (const { name, rows } of usable) {
-    const n = colIdx(rows, 'name'), b = colIdx(rows, 'birth'), t = colIdx(rows, 'therapist'), f = colIdx(rows, 'focus');
+    const n = colIdx(rows, 'name'), b = colIdx(rows, 'birth'), t = colIdx(rows, 'therapist'), f = colIdx(rows, 'focus'), d = colIdx(rows, 'status');
     for (const r of rows.slice(1)) {
       const nm = String(r[n] ?? '').trim();
       if (!nm) continue;
       if (seen.has(nm.toLocaleLowerCase('tr'))) continue;
       seen.add(nm.toLocaleLowerCase('tr'));
       const own = t >= 0 ? String(r[t] ?? '').trim() : '';
-      out.push([r[n], b >= 0 ? r[b] ?? '' : '', own || (bySheet ? name : ''), f >= 0 ? r[f] ?? '' : '']);
+      const status = (d >= 0 ? parseStatus(r[d]) : '') || (r.some(x => /\(\s*donuk\s*\)/i.test(String(x))) ? 'paused' : '');
+      out.push([r[n], b >= 0 ? r[b] ?? '' : '', own || (bySheet ? name : ''), f >= 0 ? r[f] ?? '' : '', status === 'paused' ? 'Donuk' : status === 'ended' ? 'Ayrıldı' : '']);
     }
   }
   return out;

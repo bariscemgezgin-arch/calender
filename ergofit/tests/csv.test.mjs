@@ -6,7 +6,7 @@ test('başlıklı noktalı virgül CSV', () => {
   const { children, hasHeader } = mapChildren(parseTable('Ad Soyad;Doğum Tarihi;Terapist;Çalışılan\nAda Test;05.03.2019;Ayşe;"kalem tutma; makas"\nBora Test;;;'));
   assert.equal(hasHeader, true);
   assert.equal(children.length, 2);
-  assert.deepEqual(children[0], { name: 'Ada Test', birth: '2019-03-05', therapist: 'Ayşe', focus: ['kalem tutma', 'makas'], summary: '' });
+  assert.deepEqual(children[0], { name: 'Ada Test', birth: '2019-03-05', therapist: 'Ayşe', focus: ['kalem tutma', 'makas'], summary: '', status: '' });
 });
 
 test('Excel yapıştırması (sekme), başlıksız', () => {
@@ -74,4 +74,14 @@ test('üye adında unvan (Ergoterapist …) olsa da eşleşir', () => {
   assert.equal(matchMember('Aleyna hoca', ms).id, 'a@x');
   assert.equal(matchMember('Ergoterapist Aleyna Hn.', ms).id, 'a@x');
   assert.equal(matchMember('Zeynep hoca', ms), null);
+});
+
+test('Durum sütunu ve (Donuk) yazan hücreler pasif sayılır', () => {
+  const rows = combineSheets([{ name: 'Öğrenciler', rows: [
+    ['ID', 'Ad Soyad', 'Doğum Tarihi', 'Branşlar', 'Durum'],
+    ['1', 'Ada Test', '2019-01-02', 'Gelişim (Donuk)', 'Donuk'],
+    ['2', 'Bora Test', '2020-01-02', 'Gelişim', 'Aktif'],
+    ['3', 'Cem Test', '', 'Gelişim (Donuk)', '']
+  ] }]);
+  assert.deepEqual(mapChildren(rows).children.map(c => [c.name, c.status]), [['Ada Test', 'paused'], ['Bora Test', ''], ['Cem Test', 'paused']]);
 });

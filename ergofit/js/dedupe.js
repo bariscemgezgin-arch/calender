@@ -37,6 +37,14 @@ export function mergePatch(keep, drop) {
   const hasT = c => c.therapistEmail || c.therapistName;
   if (!hasT(keep) && hasT(drop)) { patch.therapistEmail = drop.therapistEmail || ''; patch.therapistName = drop.therapistName || ''; }
   if (!keep.birth && drop.birth) patch.birth = drop.birth;
+  // Durum: daha "pasif" olan kazanır (donuk/ayrıldı bilgisi kaybolmasın)
+  const rank = { active: 0, paused: 1, ended: 2 };
+  const ks = keep.status || 'active', ds = drop.status || 'active';
+  if (rank[ds] > rank[ks]) patch.status = ds;
+  if (!keep.summary && drop.summary) {
+    patch.summary = drop.summary;
+    for (const k of ['summaryBy', 'summaryNoteCount']) if (drop[k] !== undefined) patch[k] = drop[k];
+  }
   const have = new Set(Object.values(keep.focus || {}).map(f => fold(f.text)));
   for (const [id, f] of Object.entries(drop.focus || {})) if (!have.has(fold(f.text))) patch[`focus.${id}`] = f;
   return patch;

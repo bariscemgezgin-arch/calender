@@ -169,7 +169,9 @@ function renderList() {
 function updateList() {
   const chips = document.getElementById('chips'), ul = document.getElementById('kids');
   if (!chips || !ul) return;
-  const F = [['all', 'Tümü'], ['mine', 'Benim çocuklarım'], ['inactive', 'Pasif / ayrılan']];
+  const isActive = c => (c.status || 'active') === 'active';
+  const n = { all: S.children.filter(isActive).length, mine: S.children.filter(c => isActive(c) && therapistOf(c) === S.user.email).length, inactive: S.children.filter(c => !isActive(c)).length };
+  const F = [['all', `Tümü (${n.all})`], ['mine', `Benim çocuklarım (${n.mine})`], ['inactive', `Pasif / ayrılan (${n.inactive})`]];
   chips.innerHTML = F.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('');
   const q = tr(S.q.trim());
   const list = S.children.filter(c => {
@@ -394,8 +396,11 @@ function renderAdmin(soft) {
           <select name="role" aria-label="Rol" style="width:auto"><option value="editor">Düzenleyici</option><option value="viewer">İzleyici</option><option value="admin">Yönetici</option></select>
           <button class="btn">Ekle</button>
         </form></section>
+      <section class="card"><h2>Terapist dağılımı</h2>
+        <p class="hint">Çocukların kimde olduğunu ve sayıları kontrol etmek için. "Benim çocuklarım" yalnızca aktif çocukları sayar.</p>
+        <div id="dist"></div></section>
       <section class="card"><h2>Mükerrer çocuklar</h2>
-        <p class="hint">Aynı çocuk iki kez görünüyorsa (ad farklı yazılmış olabilir) burada birleştirirsin. Eski kayıt saklanır, yenisindeki terapist/doğum tarihi ona eklenir, yeni kayıt silinir. Silinecek kaydın notu varsa işlem yapılmaz.</p>
+        <p class="hint">Aynı çocuk iki kez görünüyorsa (ad farklı yazılmış olabilir) burada birleştirirsin. Eski kayıt saklanır; yenisindeki bilgiler (terapist, doğum tarihi, donuk durumu, çalışmalar, özet, seans notları ve duyu profilleri) ona eklenir, sonra yeni kayıt silinir. İki kayıtta da dolu olan alanda eskisi korunur.</p>
         <div id="dupes"></div></section>
       <section class="card"><h2>Çocuk listesini içe aktar</h2>
         <p class="hint">Excel dosyası (.xlsx) veya CSV seç, ya da Excel'den kopyalayıp yapıştır. Her ergoterapist için ayrı sayfa (sayfa adı = terapist adı) ya da bir <i>Terapist</i> sütunu olabilir. İlk satır başlık olabilir: <i>Ad Soyad, Doğum Tarihi, Terapist, Çalışılan</i>. Yalnızca ad zorunlu; TC, telefon, veli gibi diğer sütunlar okunmaz. Terapist sütunu, yukarıdaki kişilerin adı veya e-postasıyla eşleşir.</p>
@@ -416,6 +421,7 @@ function renderAdmin(soft) {
     document.getElementById('csvPreview').addEventListener('click', previewImport);
     document.getElementById('csvGo').addEventListener('click', runImport);
   }
+  renderDist();
   renderDupes();
   document.getElementById('memberList').innerHTML = [...S.members].sort(byName).map(m => `
     <li><span class="grow"><b>${esc(m.name)}</b><br><span class="meta hint">${esc(m.id)}</span></span>
@@ -423,6 +429,21 @@ function renderAdmin(soft) {
       <button class="btn ghost small" data-renamemember="${esc(m.id)}">Adı değiştir</button>
       ${m.id !== S.user.email ? `<button class="btn danger small" data-rmmember="${esc(m.id)}">Kaldır</button>` : ''}
     </li>`).join('');
+}
+function renderDist() {
+  const box = document.getElementById('dist');
+  if (!box) return;
+  const g = new Map();
+  for (const c of S.children) {
+    const email = therapistOf(c);
+    const key = email ? memberName(email) : c.therapistName ? `${c.therapistName} (tanımlı kişi yok)` : 'Terapist atanmamış';
+    const r = g.get(key) || { active: 0, other: 0 };
+    ((c.status || 'active') === 'active' ? r.active++ : r.other++);
+    g.set(key, r);
+  }
+  const act = [...g.values()].reduce((a, r) => a + r.active, 0), oth = [...g.values()].reduce((a, r) => a + r.other, 0);
+  box.innerHTML = `<p class="hint">Toplam <b>${S.children.length}</b> çocuk: <b>${act}</b> aktif, <b>${oth}</b> pasif/ayrılan.</p>
+    <ul class="list">${[...g.entries()].sort((a, b) => b[1].active - a[1].active).map(([k, r]) => `<li><span class="grow">${esc(k)}</span><span>${r.active} aktif${r.other ? ` · ${r.other} pasif` : ''}</span></li>`).join('')}</ul>`;
 }
 function renderDupes() {
   const box = document.getElementById('dupes');
@@ -459,37 +480,59 @@ async function xlsxToText(file) {
   }));
   return combineSheets(sheets).map(r => r.join('\t')).join('\n');
 }
+// Excel'deki satırın, listede zaten olan çocuğa işleyeceği eksik bilgiler (dolu alanlara dokunulmaz; "aktif" olan çocuk Excel'de donuksa pasife alınır)
+function importPatch(c, ex) {
+  const patch = {};
+  if (c.therapistName && !therapistOf(ex) && !ex.therapistName) { patch.therapistName = c.therapistName; patch.therapistEmail = c.therapistEmail; }
+  if (c.birth && !ex.birth) patch.birth = c.birth;
+  if (c.status !== 'active' && (ex.status || 'active') === 'active') patch.status = c.status;
+  return patch;
+}
+const PATCH_LABEL = { therapistName: 'terapist', birth: 'doğum tarihi', status: 'pasife alınacak' };
 function previewImport() {
   const { children, skipped, hasHeader } = mapChildren(parseTable(document.getElementById('csvText').value));
-  importDraft = children.map(c => ({
-    name: c.name, birth: c.birth, status: 'active',
+  const seen = new Set();
+  importDraft = children.filter(c => !seen.has(nameKey(c.name)) && seen.add(nameKey(c.name))).map(c => ({
+    name: c.name, birth: c.birth, status: c.status || 'active',
     therapistName: c.therapist, therapistEmail: matchMember(c.therapist, S.members)?.id || '',
     focus: Object.fromEntries(c.focus.map((text, i) => [rid() + i, { text, achieved: false, order: Date.now() + i }]))
   }));
-  const byName_ = new Map(S.children.map(c => [nameKey(c.name), c]));
+  const existing = new Map(S.children.map(c => [nameKey(c.name), c]));
   const groups = {};
   importDraft.forEach(c => { (groups[c.therapistName || '—'] = groups[c.therapistName || '—'] || []).push(c); });
   const unmatched = Object.keys(groups).filter(k => k !== '—' && !groups[k][0].therapistEmail);
+  const paused = importDraft.filter(c => c.status !== 'active').length;
+  const rows = importDraft.map(c => {
+    const ex = existing.get(nameKey(c.name));
+    const keys = ex ? Object.keys(importPatch(c, ex)).map(k => PATCH_LABEL[k]).filter((v, i, a) => a.indexOf(v) === i) : [];
+    return `${esc(c.name)}${c.status !== 'active' ? ' <span class="badge">donuk</span>' : ''}${ex ? ` <span class="badge blue">zaten var${keys.length ? ': ' + keys.join(', ') : ''}</span>` : ''}${c.therapistName ? ' · ' + esc(c.therapistName) : ''}`;
+  });
   document.getElementById('csvOut').innerHTML = `
-    <p class="hint">${hasHeader ? 'Başlık satırı bulundu. ' : 'Başlık yok, ilk sütun ad kabul edildi. '}<b>${importDraft.length}</b> çocuk okundu${skipped.length ? `, ${skipped.length} satır adsız olduğu için atlandı` : ''}.</p>
-    <p class="hint">Terapiste göre: ${Object.entries(groups).map(([k, v]) => `<b>${esc(k === '—' ? 'atanmamış' : k)}</b> ${v.length}`).join(' · ')}</p>
+    <p class="hint">${hasHeader ? 'Başlık satırı bulundu. ' : 'Başlık yok, ilk sütun ad kabul edildi. '}<b>${importDraft.length}</b> çocuk okundu${skipped.length ? `, ${skipped.length} satır adsız olduğu için atlandı` : ''}. Yeni: <b>${importDraft.filter(c => !existing.has(nameKey(c.name))).length}</b> · Zaten var: <b>${importDraft.filter(c => existing.has(nameKey(c.name))).length}</b> · Donuk (pasife alınacak): <b>${paused}</b>.</p>
+    ${Object.keys(groups).some(k => k !== '—') ? `<p class="hint">Terapiste göre: ${Object.entries(groups).map(([k, v]) => `<b>${esc(k === '—' ? 'atanmamış' : k)}</b> ${v.length}`).join(' · ')}</p>` : ''}
     ${unmatched.length ? `<p class="error">Yönetim'de tanımlı kişilerle eşleşmeyenler: ${unmatched.map(esc).join(', ')}. Çocuklar bu adla kaydedilir; kişiyi aynı adla ekleyince otomatik bağlanır.</p>` : ''}
-    <div class="preview">${importDraft.map(c => { const ex = byName_.get(nameKey(c.name)); return `${esc(c.name)}${ex ? ` <span class="badge">zaten var${c.therapistName && !therapistOf(ex) ? ', terapisti işlenecek' : ''}</span>` : ''}${c.therapistName ? ' · ' + esc(c.therapistName) : ''}`; }).join('<br>')}</div>`;
+    <div class="preview">${rows.join('<br>')}</div>`;
   document.getElementById('csvGo').disabled = !importDraft.length;
 }
+let importing = false; // çift basışta aynı çocukların iki kez eklenmesini önler
 async function runImport() {
-  if (!importDraft?.length) return;
+  if (!importDraft?.length || importing) return;
   const existing = new Map(S.children.map(c => [nameKey(c.name), c]));
   const fresh = importDraft.filter(c => !existing.has(nameKey(c.name)));
-  // Zaten listede olup terapisti boş olan çocuklara Excel'deki terapist işlenir; dolu olanlara dokunulmaz
-  const assign = importDraft.filter(c => c.therapistName && existing.has(nameKey(c.name)) && !therapistOf(existing.get(nameKey(c.name))) && !existing.get(nameKey(c.name)).therapistName);
-  if (!fresh.length && !assign.length) return toast('Yeni bir şey yok: hepsi listede ve terapistleri dolu.');
-  if (!confirm(`${fresh.length} yeni çocuk eklenecek${assign.length ? `, ${assign.length} mevcut çocuğa terapist atanacak` : ''}. Devam edilsin mi?`)) return;
+  const updates = importDraft.filter(c => existing.has(nameKey(c.name)))
+    .map(c => ({ id: existing.get(nameKey(c.name)).id, patch: importPatch(c, existing.get(nameKey(c.name))) }))
+    .filter(u => Object.keys(u.patch).length);
+  if (!fresh.length && !updates.length) return toast('Yeni bir şey yok: hepsi listede ve bilgileri dolu.');
+  if (!confirm(`${fresh.length} yeni çocuk eklenecek, ${updates.length} mevcut çocuğun eksik bilgisi (terapist, doğum tarihi, donuk durumu) tamamlanacak. Devam edilsin mi?`)) return;
+  importing = true;
+  const go = document.getElementById('csvGo'); go.disabled = true;
   const ok = await run(async () => {
     if (fresh.length) await backend.importChildren(fresh);
-    for (const c of assign) await backend.updateChild(existing.get(nameKey(c.name)).id, { therapistName: c.therapistName, therapistEmail: c.therapistEmail });
-  }, 'İçe aktarıldı');
-  if (ok) { importDraft = null; document.getElementById('csvText').value = ''; document.getElementById('csvOut').innerHTML = ''; document.getElementById('csvGo').disabled = true; }
+    for (const u of updates) await backend.updateChild(u.id, u.patch);
+  }, 'İçe aktarıldı. Mükerrer kayıt kalmadığından emin olmak için "Mükerrer çocuklar" bölümüne bak.');
+  importing = false;
+  if (ok) { importDraft = null; document.getElementById('csvText').value = ''; document.getElementById('csvOut').innerHTML = ''; go.disabled = true; }
+  else go.disabled = false;
 }
 
 // ---------- olaylar ----------

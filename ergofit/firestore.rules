@@ -25,14 +25,14 @@ service cloud.firestore {
 
       match /notes/{noteId} {
         allow read: if canRead();
-        allow create: if canWrite() && request.resource.data.authorEmail == email();
+        allow create: if canWrite() && (request.resource.data.authorEmail == email() || isAdmin());
         allow update: if canWrite();
         allow delete: if canWrite() && (resource.data.authorEmail == email() || isAdmin());
       }
 
       match /sensory/{profileId} {
         allow read: if canRead();
-        allow create: if canWrite() && request.resource.data.authorEmail == email();
+        allow create: if canWrite() && (request.resource.data.authorEmail == email() || isAdmin());
         allow update: if canWrite();
         allow delete: if canWrite() && (resource.data.authorEmail == email() || isAdmin());
       }

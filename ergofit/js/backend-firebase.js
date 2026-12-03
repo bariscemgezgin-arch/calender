@@ -77,13 +77,15 @@ export const backend = {
     }
     await deleteDoc(doc(db, 'children', id));
   },
-  // Mükerrer kaydı saklanan kayda birleştirir. Silinecek kaydın notu/duyu profili varsa işlem reddedilir (veri kaybı olmasın).
+  // Mükerrer kaydı saklanan kayda birleştirir: notlar ve duyu profilleri taşınır (aynı belge kimliğiyle, yani tekrar denenirse çoğalmaz), sonra silinecek kayıt kaldırılır.
   async mergeChildren(keepId, dropId, patch) {
+    const moved = [];
     for (const sub of ['notes', 'sensory']) {
-      const any = await getDocs(query(collection(db, 'children', dropId, sub), limit(1)));
-      if (!any.empty) throw new Error('Silinecek kaydın notları var; elle kontrol et.');
+      const docs = await getDocs(collection(db, 'children', dropId, sub));
+      for (const d of docs.docs) { await setDoc(doc(db, 'children', keepId, sub, d.id), d.data()); moved.push(d.ref); }
     }
     if (Object.keys(patch).length) await updateDoc(doc(db, 'children', keepId), { ...patch, ...stamp() });
+    await Promise.all(moved.map(r => deleteDoc(r)));
     await deleteDoc(doc(db, 'children', dropId));
   },
   async importChildren(list) {

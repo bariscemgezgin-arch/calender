@@ -26,3 +26,10 @@ test('üç aynı kayıt: ikisi de en eskiyle birleşir', () => {
   const d = findDuplicates([c('a', 'Ada Test', 1), c('b', 'ada test', 2), c('c', 'ADA TEST', 3)]);
   assert.deepEqual(d.map(x => [x.keep.id, x.drop.id]), [['a', 'b'], ['a', 'c']]);
 });
+
+test('birleştirme: donuk durumu, özet ve eksik bilgiler tek kayıtta toplanır', () => {
+  const keep = c('o', 'A B', 1, { status: 'active' });
+  const drop = c('n', 'a b', 2, { status: 'paused', summary: 'Özet', birth: '2020-01-02' });
+  assert.deepEqual(mergePatch(keep, drop), { birth: '2020-01-02', status: 'paused', summary: 'Özet' });
+  assert.deepEqual(mergePatch({ ...keep, status: 'paused' }, { ...drop, status: 'active', summary: '', birth: '' }), {});
+});
