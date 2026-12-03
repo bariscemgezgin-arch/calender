@@ -32,7 +32,7 @@ node --test tests/*.mjs
 Özeti Google Gemini'nin ücretsiz katmanı üretir. Anahtar tarayıcıda değil, ücretsiz bir Cloudflare Worker'da durur; Worker yalnızca Firebase ile giriş yapmış, düzenleyici/yönetici rolündeki kişilerin isteğini kabul eder.
 1. https://aistudio.google.com/apikey → **Create API key** (Google hesabınla, kart yok). Anahtarı kopyala.
 2. https://dash.cloudflare.com → ücretsiz hesap aç → **Workers & Pages → Create → Hello World → Deploy → Edit code**; `worker/summary-worker.js` içeriğini yapıştırıp **Deploy**.
-3. Worker → **Settings → Variables and Secrets** altına ekle:
+3. Worker ayarlarına yalnızca `GEMINI_API_KEY` (Secret) eklemen yeterli; diğerleri kodda varsayılan olarak tanımlı (Ergofit için). Başka bir proje/adres kullanacaksan şunları da değişken olarak ekleyip varsayılanı geçersiz kılabilirsin:
    - `GEMINI_API_KEY` (tür: **Secret**) = 1. adımdaki anahtar
    - `FIREBASE_PROJECT_ID` = Firebase proje kimliğin
    - `BOOTSTRAP_ADMIN` = yönetici e-postan

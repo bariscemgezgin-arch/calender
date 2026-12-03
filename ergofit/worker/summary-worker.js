@@ -1,5 +1,11 @@
 // Ücretsiz Cloudflare Worker: Firebase girişini doğrular, Gemini'ye (ücretsiz katman) özet istemini iletir.
-// Gizli değerler Worker ayarlarında durur: GEMINI_API_KEY (Secret). Düz değişkenler: FIREBASE_PROJECT_ID, ALLOWED_ORIGIN, BOOTSTRAP_ADMIN, GEMINI_MODEL (isteğe bağlı).
+// Tek zorunlu ayar: GEMINI_API_KEY (Secret). Diğerleri gizli değil; aşağıdaki varsayılanlar Ergofit içindir,
+// istenirse Worker ayarlarından aynı adlı değişkenle değiştirilebilir (FIREBASE_PROJECT_ID, ALLOWED_ORIGIN, BOOTSTRAP_ADMIN, GEMINI_MODEL).
+const DEFAULTS = {
+  FIREBASE_PROJECT_ID: 'ergofit-2888c',
+  ALLOWED_ORIGIN: 'https://bariscemgezgin-arch.github.io',
+  BOOTSTRAP_ADMIN: 'bariscemgezgin@gmail.com'
+};
 
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const MAX_PROMPT = 30000;
@@ -43,7 +49,8 @@ async function roleOf(email, idToken, env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, rawEnv) {
+    const env = { ...DEFAULTS, ...Object.fromEntries(Object.entries(rawEnv).filter(([, v]) => v !== '' && v != null)) };
     const origin = env.ALLOWED_ORIGIN || '*';
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
     if (req.method !== 'POST') return reply(405, { error: 'POST gerekli' }, origin);
