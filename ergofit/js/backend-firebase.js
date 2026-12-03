@@ -5,7 +5,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, deleteDoc, deleteField,
-  onSnapshot, query, orderBy, serverTimestamp, writeBatch
+  onSnapshot, query, orderBy, limit, serverTimestamp, writeBatch
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig, summaryEndpoint } from './firebase-config.js';
 import { buildPrompt } from './summary.js';
@@ -76,6 +76,15 @@ export const backend = {
       await Promise.all(docs.docs.map(n => deleteDoc(n.ref)));
     }
     await deleteDoc(doc(db, 'children', id));
+  },
+  // Mükerrer kaydı saklanan kayda birleştirir. Silinecek kaydın notu/duyu profili varsa işlem reddedilir (veri kaybı olmasın).
+  async mergeChildren(keepId, dropId, patch) {
+    for (const sub of ['notes', 'sensory']) {
+      const any = await getDocs(query(collection(db, 'children', dropId, sub), limit(1)));
+      if (!any.empty) throw new Error('Silinecek kaydın notları var; elle kontrol et.');
+    }
+    if (Object.keys(patch).length) await updateDoc(doc(db, 'children', keepId), { ...patch, ...stamp() });
+    await deleteDoc(doc(db, 'children', dropId));
   },
   async importChildren(list) {
     for (let i = 0; i < list.length; i += 400) {

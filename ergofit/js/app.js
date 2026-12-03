@@ -1,5 +1,6 @@
 import { firebaseConfig, bootstrapAdmin } from './firebase-config.js';
 import { parseTable, mapChildren, combineSheets, matchMember } from './csv.js';
+import { findDuplicates, mergePatch, nameKey } from './dedupe.js';
 import { VERSIONS, FILLED_BY, QUADRANTS, SECTIONS, LEVELS, levelLabel, parseScores } from './sensory.js';
 
 const configured = !!(firebaseConfig.apiKey && firebaseConfig.projectId);
@@ -393,6 +394,9 @@ function renderAdmin(soft) {
           <select name="role" aria-label="Rol" style="width:auto"><option value="editor">Düzenleyici</option><option value="viewer">İzleyici</option><option value="admin">Yönetici</option></select>
           <button class="btn">Ekle</button>
         </form></section>
+      <section class="card"><h2>Mükerrer çocuklar</h2>
+        <p class="hint">Aynı çocuk iki kez görünüyorsa (ad farklı yazılmış olabilir) burada birleştirirsin. Eski kayıt saklanır, yenisindeki terapist/doğum tarihi ona eklenir, yeni kayıt silinir. Silinecek kaydın notu varsa işlem yapılmaz.</p>
+        <div id="dupes"></div></section>
       <section class="card"><h2>Çocuk listesini içe aktar</h2>
         <p class="hint">Excel dosyası (.xlsx) veya CSV seç, ya da Excel'den kopyalayıp yapıştır. Her ergoterapist için ayrı sayfa (sayfa adı = terapist adı) ya da bir <i>Terapist</i> sütunu olabilir. İlk satır başlık olabilir: <i>Ad Soyad, Doğum Tarihi, Terapist, Çalışılan</i>. Yalnızca ad zorunlu; TC, telefon, veli gibi diğer sütunlar okunmaz. Terapist sütunu, yukarıdaki kişilerin adı veya e-postasıyla eşleşir.</p>
         <input type="file" id="csvFile" accept=".xlsx,.csv,.txt,.tsv" aria-label="Excel veya CSV dosyası">
@@ -412,12 +416,31 @@ function renderAdmin(soft) {
     document.getElementById('csvPreview').addEventListener('click', previewImport);
     document.getElementById('csvGo').addEventListener('click', runImport);
   }
+  renderDupes();
   document.getElementById('memberList').innerHTML = [...S.members].sort(byName).map(m => `
     <li><span class="grow"><b>${esc(m.name)}</b><br><span class="meta hint">${esc(m.id)}</span></span>
       <select data-role="${esc(m.id)}" aria-label="Rol">${[['admin', 'Yönetici'], ['editor', 'Düzenleyici'], ['viewer', 'İzleyici']].map(([v, l]) => `<option value="${v}" ${m.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn ghost small" data-renamemember="${esc(m.id)}">Adı değiştir</button>
       ${m.id !== S.user.email ? `<button class="btn danger small" data-rmmember="${esc(m.id)}">Kaldır</button>` : ''}
     </li>`).join('');
+}
+function renderDupes() {
+  const box = document.getElementById('dupes');
+  if (!box) return;
+  const dups = findDuplicates(S.children);
+  const exact = dups.filter(d => d.kind === 'exact');
+  const line = d => `<li><span class="grow"><b>${esc(d.keep.name)}</b> <small class="hint">(saklanır · ${esc(therapistLabel(d.keep))})</small><br>
+      ${esc(d.drop.name)} <small class="hint">(silinir · ${esc(therapistLabel(d.drop))})</small>
+      ${d.kind === 'similar' ? '<span class="badge">olası, kontrol et</span>' : ''}</span>
+      <button class="btn small" data-merge="${esc(d.keep.id)}|${esc(d.drop.id)}">Birleştir</button></li>`;
+  box.innerHTML = dups.length
+    ? `${exact.length > 1 ? `<button class="btn" data-mergeall="1">Kesin eşleşmelerin hepsini birleştir (${exact.length})</button>` : ''}<ul class="list">${dups.map(line).join('')}</ul>`
+    : '<p class="hint">Mükerrer çocuk bulunamadı.</p>';
+}
+async function mergePair(keepId, dropId) {
+  const keep = S.children.find(c => c.id === keepId), drop = S.children.find(c => c.id === dropId);
+  if (!keep || !drop) return true;
+  return run(() => backend.mergeChildren(keepId, dropId, mergePatch(keep, drop)));
 }
 async function xlsxToText(file) {
   if (!window.XLSX) {
@@ -443,7 +466,7 @@ function previewImport() {
     therapistName: c.therapist, therapistEmail: matchMember(c.therapist, S.members)?.id || '',
     focus: Object.fromEntries(c.focus.map((text, i) => [rid() + i, { text, achieved: false, order: Date.now() + i }]))
   }));
-  const byName_ = new Map(S.children.map(c => [tr(c.name), c]));
+  const byName_ = new Map(S.children.map(c => [nameKey(c.name), c]));
   const groups = {};
   importDraft.forEach(c => { (groups[c.therapistName || '—'] = groups[c.therapistName || '—'] || []).push(c); });
   const unmatched = Object.keys(groups).filter(k => k !== '—' && !groups[k][0].therapistEmail);
@@ -451,27 +474,27 @@ function previewImport() {
     <p class="hint">${hasHeader ? 'Başlık satırı bulundu. ' : 'Başlık yok, ilk sütun ad kabul edildi. '}<b>${importDraft.length}</b> çocuk okundu${skipped.length ? `, ${skipped.length} satır adsız olduğu için atlandı` : ''}.</p>
     <p class="hint">Terapiste göre: ${Object.entries(groups).map(([k, v]) => `<b>${esc(k === '—' ? 'atanmamış' : k)}</b> ${v.length}`).join(' · ')}</p>
     ${unmatched.length ? `<p class="error">Yönetim'de tanımlı kişilerle eşleşmeyenler: ${unmatched.map(esc).join(', ')}. Çocuklar bu adla kaydedilir; kişiyi aynı adla ekleyince otomatik bağlanır.</p>` : ''}
-    <div class="preview">${importDraft.map(c => { const ex = byName_.get(tr(c.name)); return `${esc(c.name)}${ex ? ` <span class="badge">zaten var${c.therapistName && !therapistOf(ex) ? ', terapisti işlenecek' : ''}</span>` : ''}${c.therapistName ? ' · ' + esc(c.therapistName) : ''}`; }).join('<br>')}</div>`;
+    <div class="preview">${importDraft.map(c => { const ex = byName_.get(nameKey(c.name)); return `${esc(c.name)}${ex ? ` <span class="badge">zaten var${c.therapistName && !therapistOf(ex) ? ', terapisti işlenecek' : ''}</span>` : ''}${c.therapistName ? ' · ' + esc(c.therapistName) : ''}`; }).join('<br>')}</div>`;
   document.getElementById('csvGo').disabled = !importDraft.length;
 }
 async function runImport() {
   if (!importDraft?.length) return;
-  const existing = new Map(S.children.map(c => [tr(c.name), c]));
-  const fresh = importDraft.filter(c => !existing.has(tr(c.name)));
+  const existing = new Map(S.children.map(c => [nameKey(c.name), c]));
+  const fresh = importDraft.filter(c => !existing.has(nameKey(c.name)));
   // Zaten listede olup terapisti boş olan çocuklara Excel'deki terapist işlenir; dolu olanlara dokunulmaz
-  const assign = importDraft.filter(c => c.therapistName && existing.has(tr(c.name)) && !therapistOf(existing.get(tr(c.name))) && !existing.get(tr(c.name)).therapistName);
+  const assign = importDraft.filter(c => c.therapistName && existing.has(nameKey(c.name)) && !therapistOf(existing.get(nameKey(c.name))) && !existing.get(nameKey(c.name)).therapistName);
   if (!fresh.length && !assign.length) return toast('Yeni bir şey yok: hepsi listede ve terapistleri dolu.');
   if (!confirm(`${fresh.length} yeni çocuk eklenecek${assign.length ? `, ${assign.length} mevcut çocuğa terapist atanacak` : ''}. Devam edilsin mi?`)) return;
   const ok = await run(async () => {
     if (fresh.length) await backend.importChildren(fresh);
-    for (const c of assign) await backend.updateChild(existing.get(tr(c.name)).id, { therapistName: c.therapistName, therapistEmail: c.therapistEmail });
+    for (const c of assign) await backend.updateChild(existing.get(nameKey(c.name)).id, { therapistName: c.therapistName, therapistEmail: c.therapistEmail });
   }, 'İçe aktarıldı');
   if (ok) { importDraft = null; document.getElementById('csvText').value = ''; document.getElementById('csvOut').innerHTML = ''; document.getElementById('csvGo').disabled = true; }
 }
 
 // ---------- olaylar ----------
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-act],[data-open],[data-filter],[data-rmfocus],[data-editnote],[data-rmnote],[data-rmmember],[data-sensory],[data-rmsensory],[data-renamemember]');
+  const el = e.target.closest('[data-act],[data-open],[data-filter],[data-rmfocus],[data-editnote],[data-rmnote],[data-rmmember],[data-sensory],[data-rmsensory],[data-renamemember],[data-merge],[data-mergeall]');
   if (!el) return;
   const id = route().id, d = el.dataset;
   if (d.open) location.hash = '#/child/' + encodeURIComponent(d.open);
@@ -502,6 +525,19 @@ document.addEventListener('click', async e => {
   else if (d.rmnote) { if (confirm('Bu not silinsin mi?')) run(() => backend.deleteNote(id, d.rmnote), 'Silindi'); }
   else if (d.sensory) sensoryDialog(id, d.sensory === 'new' ? null : S.sensory.find(x => x.id === d.sensory));
   else if (d.rmsensory) { if (confirm('Bu duyu profili silinsin mi?')) run(() => backend.deleteSensory(id, d.rmsensory), 'Silindi'); }
+  else if (d.merge) {
+    const [k, x] = d.merge.split('|');
+    const keep = S.children.find(c => c.id === k), drop = S.children.find(c => c.id === x);
+    if (keep && drop && confirm(`"${drop.name}" kaydı silinip "${keep.name}" kaydıyla birleştirilsin mi?`)) { if (await mergePair(k, x)) toast('Birleştirildi'); }
+  }
+  else if (d.mergeall) {
+    const exact = findDuplicates(S.children).filter(x => x.kind === 'exact');
+    if (confirm(`${exact.length} kesin eşleşme birleştirilsin mi? Yeni kayıtlar silinir, eskiler saklanır.`)) {
+      let done = 0, fail = 0;
+      for (const x of exact) (await mergePair(x.keep.id, x.drop.id)) ? done++ : fail++;
+      toast(`${done} birleştirildi${fail ? `, ${fail} atlandı` : ''}`);
+    }
+  }
   else if (d.renamemember) {
     const m = S.members.find(x => x.id === d.renamemember);
     openDialog(`<h2>Adı değiştir</h2><p class="hint">${esc(m.id)}</p>
