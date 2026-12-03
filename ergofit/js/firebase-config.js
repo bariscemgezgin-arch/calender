@@ -11,4 +11,4 @@ export const firebaseConfig = {
 export const bootstrapAdmin = 'bariscemgezgin@gmail.com';
 
 // Cloudflare Worker adresi (yapay zeka özeti için, README'ye bak). Örn. 'https://ergofit-ozet.KULLANICI.workers.dev'
-export const summaryEndpoint = '';
+export const summaryEndpoint = 'https://quiet-haze-facb.bariscemgezgin.workers.dev';
