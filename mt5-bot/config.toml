@@ -1,0 +1,57 @@
+# ICT bot ayarları. Varsayılan güvenli: mode = "dry_run" (emir göndermez, sadece loglar).
+
+[general]
+mode = "dry_run"          # dry_run | demo | live
+server_offset = "ny+7"    # broker sunucu saati: "ny+7" (çoğu broker, GMT+2/+3) veya sabit sayı (UTC'den saat farkı; Exness için 0)
+magic = 26120601          # bu botun emirlerini ayırt eder
+poll_seconds = 3
+warmup_bars = 1500
+symbols = ["EURUSD", "GBPUSD", "XAUUSD"]
+# Brokerda sembol adı farklıysa (ör. EURUSDm, XAUUSD.r) buraya yaz:
+# [symbol_map]
+# EURUSD = "EURUSDm"
+
+[risk]
+risk_per_trade_pct = 0.5
+max_daily_loss_pct = 2.0
+max_total_drawdown_pct = 8.0     # aşılırsa bot tamamen durur (kill switch)
+max_trades_per_day = 3
+max_open_positions = 2
+max_spread_atr = 0.25
+min_rr = 1.5
+
+[strategy]
+rr = 2.0
+mss_lookback = 6
+mss_max_bars = 12
+min_fvg_atr = 0.15
+fvg_entry_frac = 0.5
+sl_buffer_atr = 0.10
+min_stop_atr = 0.5
+max_stop_atr = 4.0
+max_wait_bars = 6
+
+[strategy.windows]            # New York saati
+london_sb = ["03:00", "04:00"]
+ny_am_sb  = ["10:00", "11:00"]
+ny_pm_sb  = ["14:00", "15:00"]
+
+[backtest]
+start_equity = 10000
+flat_time = "15:55"
+slippage_spread_mult = 0.5
+commission_per_lot = 6.0
+
+# Backtest maliyet varsayımları (fiyat birimi). Kendi brokerının GERÇEK spreadiyle değiştir.
+[specs.EURUSD]
+tick_size = 0.00001
+tick_value = 1.0
+spread = 0.00012
+[specs.GBPUSD]
+tick_size = 0.00001
+tick_value = 1.0
+spread = 0.00016
+[specs.XAUUSD]
+tick_size = 0.01
+tick_value = 1.0
+spread = 0.25
